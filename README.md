@@ -11,8 +11,17 @@
 - File PDF được bung thành từng ảnh, mỗi trang một tấm.
 - Kết quả nằm trong thư mục "Đã nén" cạnh tệp gốc, tệp gốc giữ nguyên.
 
+- **Tự động cập nhật:** có bản mới thì app tự tải, cài và mở lại.
+- Có sẵn Hướng dẫn sử dụng, Điều khoản và trang Giới thiệu ngay trong app.
+
 Chạy trên macOS 13 trở lên, cả máy chip Apple và Intel.
 
 **Lần đầu mở:** bấm chuột phải vào app → Mở.
 
 Tự build: `./build.sh` (cần Xcode).
+
+---
+
+**Người sáng lập & tác giả: ĐỖ QUỐC THÁI NGUYÊN**
+
+© 2026 Đỗ Quốc Thái Nguyên. Bảo lưu mọi quyền. Xem [LICENSE](LICENSE) để biết điều khoản sử dụng.

@@ -29,6 +29,7 @@ final class Store: ObservableObject {
     @Published var status = ""
     @Published var result: Result?
     @Published var outDir: URL?
+    @Published var sheet: SheetKind?
 
     var totalBytes: Int64 { files.reduce(0) { $0 + Engine.fileSize($1) } }
     var pdfCount: Int { files.filter { $0.pathExtension.lowercased() == "pdf" }.count }
@@ -93,6 +94,8 @@ func bytes(_ b: Int64) -> String {
     return f.string(fromByteCount: b)
 }
 
+enum SheetKind: String, Identifiable { case guide, terms, firstRun, about, whatsNew; var id: String { rawValue } }
+
 // MARK: - App
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) { Store.shared.add(urls) }
@@ -110,12 +113,23 @@ struct LumoraApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
+        .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("Giới thiệu Lumora") { Store.shared.sheet = .about }
+            }
+            CommandGroup(replacing: .help) {
+                Button("Hướng dẫn sử dụng Lumora") { Store.shared.sheet = .guide }.keyboardShortcut("?", modifiers: .command)
+                Button("Điều khoản sử dụng") { Store.shared.sheet = .terms }
+                Button("Có gì mới") { Store.shared.sheet = .whatsNew }
+            }
+        }
     }
 }
 
 // MARK: - Giao diện
 struct ContentView: View {
     @EnvironmentObject var s: Store
+    @ObservedObject var up = Updater.shared
     @State private var hover = false
 
     var body: some View {
@@ -135,9 +149,52 @@ struct ContentView: View {
                 footer
             }
             .padding(.horizontal, 28).padding(.top, 34).padding(.bottom, 24)
+            if let msg = updateBanner {
+                VStack {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(msg).font(.system(size: 11.5, weight: .medium))
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 7)
+                    .background(Capsule().fill(Color(hex: 0x2A2418)))
+                    .overlay(Capsule().strokeBorder(goldGrad, lineWidth: 1))
+                    .padding(.top, 8)
+                    Spacer()
+                }
+            }
+        }
+        .sheet(item: $s.sheet) { k in
+            Group {
+                switch k {
+                case .guide: GuideSheet()
+                case .terms: TermsSheet(firstRun: false)
+                case .firstRun: TermsSheet(firstRun: true)
+                case .about: AboutSheet()
+                case .whatsNew: WhatsNewSheet()
+                }
+            }.environmentObject(s)
+        }
+        .onAppear {
+            let d = UserDefaults.standard
+            if d.string(forKey: "acceptedTermsVersion") == nil {
+                s.sheet = .firstRun
+            } else if d.string(forKey: "lastSeenVersion") != appVersion {
+                s.sheet = .whatsNew
+            }
+            d.set(appVersion, forKey: "lastSeenVersion")
+            Updater.shared.start()
         }
         .animation(.easeInOut(duration: 0.2), value: s.files.count)
         .animation(.easeInOut(duration: 0.2), value: s.result != nil)
+    }
+
+    var updateBanner: String? {
+        switch up.state {
+        case .downloading(let v): return "Đang tải bản cập nhật v\(v)…"
+        case .installing(let v): return "Đang cài v\(v), app sẽ tự mở lại…"
+        case .available(let v) where up.auto: return "Có bản mới v\(v), sẽ cập nhật khi xử lý xong…"
+        default: return nil
+        }
     }
 
     var header: some View {
@@ -148,11 +205,9 @@ struct ContentView: View {
                 Text("Nén & chuyển đổi ảnh hàng loạt").font(.system(size: 12.5)).foregroundColor(.txt2)
             }
             Spacer()
-            if !s.files.isEmpty {
-                Button { s.clear() } label: {
-                    Label("Xoá hết", systemImage: "xmark").font(.system(size: 12, weight: .medium))
-                }.buttonStyle(Ghost())
-            }
+            Button { s.sheet = .whatsNew } label: { Text("v\(appVersion)") }.buttonStyle(Ghost()).help("Có gì mới")
+            Button { s.sheet = .guide } label: { Image(systemName: "questionmark") }.buttonStyle(Ghost()).help("Hướng dẫn sử dụng")
+            Button { s.sheet = .about } label: { Image(systemName: "info") }.buttonStyle(Ghost()).help("Giới thiệu & bản quyền")
         }
     }
 
@@ -180,6 +235,7 @@ struct ContentView: View {
                         Text("· \(bytes(s.totalBytes))" + (s.pdfCount > 0 ? " · \(s.pdfCount) PDF sẽ được bung từng trang" : ""))
                             .font(.system(size: 12)).foregroundColor(.txt2)
                         Spacer()
+                        Button { s.clear() } label: { Label("Xoá hết", systemImage: "xmark") }.buttonStyle(Ghost())
                         Button { pick() } label: { Label("Thêm", systemImage: "plus") }.buttonStyle(Ghost())
                     }
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -286,8 +342,12 @@ struct ContentView: View {
             }
             .buttonStyle(.plain).disabled(s.files.isEmpty || s.running)
             .keyboardShortcut(.defaultAction)
-            Text("Ảnh mới lưu trong thư mục “Đã nén” cạnh tệp gốc · tệp gốc giữ nguyên")
-                .font(.system(size: 10.5)).foregroundColor(.white.opacity(0.35))
+            HStack(spacing: 6) {
+                Text("© 2026 Lumora · Sáng lập: \(founder)")
+                Text("·")
+                Button("Điều khoản") { s.sheet = .terms }.buttonStyle(.plain).underline()
+            }
+            .font(.system(size: 10.5)).foregroundColor(.white.opacity(0.4))
         }
     }
 
