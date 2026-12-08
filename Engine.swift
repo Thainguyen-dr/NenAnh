@@ -75,7 +75,7 @@ enum SizeOpt: Int, CaseIterable, Identifiable {
 let imageExts: Set<String> = ["jpg", "jpeg", "png", "heic", "heif", "tif", "tiff", "bmp", "gif", "webp", "avif", "psd"]
 
 struct Result {
-    var images = 0, pages = 0, failed = 0
+    var images = 0, pages = 0, failed = 0, pieces = 0, notFound = 0
     var before: Int64 = 0, after: Int64 = 0
 }
 
@@ -144,7 +144,7 @@ enum Engine {
         }
     }
 
-    static func run(files: [URL], formats: [Fmt], maxPx: Int, quality: Double,
+    static func run(files: [URL], formats: [Fmt], maxPx: Int, quality: Double, mode: Mode = .convert, grid: GridOpt = gridPresets[0],
                     progress: @escaping (Int, String) -> Void) -> (Result, URL?) {
         var r = Result()
         var done = 0
@@ -159,25 +159,61 @@ enum Engine {
                 } else { r.failed += 1 }
             }
         }
+        func num(_ i: Int, _ n: Int) -> String {
+            let pad = max(2, String(n).count); let s = String(i)
+            return String(repeating: "0", count: max(0, pad - s.count)) + s
+        }
+        /// Tách 1 trang/ảnh thành nhiều mảnh theo chế độ
+        func pieces(_ img: CGImage) -> [CGImage] {
+            switch mode {
+            case .grid: return Split.grid(img, grid)
+            case .extract: return Split.crops(img, products: false)
+            case .products: return Split.crops(img, products: true)
+            case .convert: return [img]
+            }
+        }
+        func emitPieces(_ ps: [CGImage], outDir: URL, base: String, srcExt: String) {
+            if ps.isEmpty { r.notFound += 1 }
+            for (k, p) in ps.enumerated() {
+                emit(Split.resize(p, maxPx: maxPx), outDir: outDir, base: "\(base)-\(num(k + 1, ps.count))", srcExt: srcExt)
+                r.pieces += 1
+            }
+        }
+        let folder = mode == .convert ? "Đã nén" : "Đã tách"
         for u in files {
             let ext = u.pathExtension.lowercased()
             let base = u.deletingPathExtension().lastPathComponent
-            var outDir = u.deletingLastPathComponent().appendingPathComponent("Đã nén")
+            var outDir = u.deletingLastPathComponent().appendingPathComponent(folder)
             r.before += fileSize(u)
             if ext == "pdf" {
-                outDir = outDir.appendingPathComponent(base)
+                if mode == .convert { outDir = outDir.appendingPathComponent(base) }
                 try? fm.createDirectory(at: outDir, withIntermediateDirectories: true)
-                lastOut = outDir.deletingLastPathComponent()
+                lastOut = mode == .convert ? outDir.deletingLastPathComponent() : outDir
                 guard let doc = PDFDocument(url: u) else { r.failed += 1; done += 1; continue }
-                let n = doc.pageCount, pad = max(2, String(n).count)
+                let n = doc.pageCount
+                let embedded = mode == .extract ? Split.embedded(pdf: u) : []
                 for i in 0..<n {
                     autoreleasepool {
                         progress(done, "\(u.lastPathComponent) · trang \(i + 1)/\(n)")
-                        if let p = doc.page(at: i), let img = renderPDF(p, maxPx: maxPx) {
-                            let num = String(repeating: "0", count: max(0, pad - String(i + 1).count)) + String(i + 1)
-                            emit(img, outDir: outDir, base: "\(base)-\(num)", srcExt: "png")
-                            r.pages += 1
-                        } else { r.failed += 1 }
+                        let pname = mode == .convert ? "\(base)-\(num(i + 1, n))" : "\(base)-p\(num(i + 1, n))"
+                        if mode == .convert {
+                            if let p = doc.page(at: i), let img = renderPDF(p, maxPx: maxPx) {
+                                emit(img, outDir: outDir, base: pname, srcExt: "png")
+                            } else { r.failed += 1 }
+                        } else {
+                            // Tách ảnh: ưu tiên ảnh gắn sẵn trong PDF; nếu trang chỉ là 1 ảnh phẳng thì nhận diện trên trang
+                            var ps: [CGImage] = []
+                            if mode == .extract, i < embedded.count, let pg = doc.page(at: i) {
+                                let b = pg.bounds(for: .mediaBox)
+                                let pageAR = Double(b.width / b.height)
+                                let imgs = embedded[i]
+                                let flat = imgs.count == 1 && abs(Double(imgs[0].width) / Double(imgs[0].height) - pageAR) < 0.03
+                                if !imgs.isEmpty && !flat { ps = imgs }
+                            }
+                            if ps.isEmpty, let p = doc.page(at: i), let img = renderPDF(p, maxPx: 0) { ps = pieces(img) }
+                            emitPieces(ps, outDir: outDir, base: pname, srcExt: "png")
+                        }
+                        r.pages += 1
                         done += 1
                     }
                 }
@@ -186,8 +222,10 @@ enum Engine {
                 lastOut = outDir
                 autoreleasepool {
                     progress(done, u.lastPathComponent)
-                    if let img = loadImage(u, maxPx: maxPx) {
-                        emit(img, outDir: outDir, base: base, srcExt: ext)
+                    if mode == .convert {
+                        if let img = loadImage(u, maxPx: maxPx) { emit(img, outDir: outDir, base: base, srcExt: ext) } else { r.failed += 1 }
+                    } else if let img = loadImage(u, maxPx: 0) {
+                        emitPieces(pieces(img), outDir: outDir, base: base, srcExt: ext)
                     } else { r.failed += 1 }
                     done += 1
                 }

@@ -1,11 +1,17 @@
 import SwiftUI
 
-let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.1"
+let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.2"
 let founder = "ĐỖ QUỐC THÁI NGUYÊN"
 let copyrightLine = "© 2026 Đỗ Quốc Thái Nguyên. Bảo lưu mọi quyền."
 
 struct Changelog { let version: String; let title: String; let items: [String] }
 let changelog: [Changelog] = [
+    .init(version: "2.2", title: "Tách ảnh & cắt lưới", items: [
+        "Chế độ Tách ảnh: lấy riêng từng tấm hình trong PDF hoặc trong trang ảnh.",
+        "Chế độ Tách sản phẩm: cắt từng khối ảnh + chữ + giá trên trang catalogue.",
+        "Chế độ Cắt lưới: chia ảnh thành 2 cột, 2 hàng, 3 cột, 2×2, 3×3.",
+        "Ảnh tách ra vẫn chọn được kích cỡ và định dạng; lưu trong thư mục “Đã tách”.",
+    ]),
     .init(version: "2.1", title: "Hướng dẫn & Bản quyền", items: [
         "Thêm Hướng dẫn sử dụng ngay trong app (nút ? ở góc trên).",
         "Thêm Điều khoản sử dụng và trang Giới thiệu, bản quyền tác giả.",
@@ -24,6 +30,7 @@ struct Para: Identifiable { let id = UUID(); let head: String; let body: String 
 
 let guideSteps: [Para] = [
     .init(head: "1. Thêm tệp", body: "Kéo ảnh, file PDF hoặc cả thư mục thả vào khung lớn. Hoặc bấm “Chọn tệp…”. Có thể thả tiếp để thêm; rê chuột lên ảnh và bấm ✕ để bỏ bớt."),
+    .init(head: "Chọn chế độ", body: "Chuyển đổi: giữ nguyên cả ảnh (PDF thì mỗi trang một ảnh). Tách ảnh: lấy riêng từng tấm hình nằm trong PDF/trang ảnh, bỏ chữ. Tách sản phẩm: cắt từng khối ảnh + tên + giá trên trang catalogue. Cắt lưới: chia đều ảnh thành 2 cột, 2 hàng, 3 cột, 2×2 hoặc 3×3 (đăng ghép mạng xã hội). Ảnh tách ra nằm trong thư mục “Đã tách”, đặt tên theo thứ tự đọc (trái→phải, trên→xuống)."),
     .init(head: "2. Chọn định dạng", body: "Bấm vào một hoặc nhiều ô định dạng. Mỗi định dạng được chọn sẽ xuất ra một bản. Muốn nhẹ nhất: AVIF hoặc HEIC. Gửi cho người khác, đăng web: JPEG. Cần nền trong suốt: PNG."),
     .init(head: "3. Chọn kích cỡ", body: "Nhỏ = cạnh dài 640 px (gửi tin nhắn, xem trên điện thoại). Vừa = 1280 px (đăng mạng xã hội). Lớn = 1920 px (trình chiếu). Gốc = giữ nguyên kích thước. Ảnh nhỏ hơn mức chọn sẽ không bị phóng to."),
     .init(head: "4. Chỉnh chất lượng", body: "Kéo về phía “Nhẹ” để file nhỏ hơn, về phía “Đẹp” để ảnh nét hơn. Mặc định 70% là cân bằng tốt. Chỉ áp dụng cho JPEG, HEIC, AVIF."),

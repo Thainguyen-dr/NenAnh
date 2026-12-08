@@ -30,6 +30,8 @@ final class Store: ObservableObject {
     @Published var result: Result?
     @Published var outDir: URL?
     @Published var sheet: SheetKind?
+    @Published var mode: Mode = .convert
+    @Published var grid: GridOpt = gridPresets[0]
 
     var totalBytes: Int64 { files.reduce(0) { $0 + Engine.fileSize($1) } }
     var pdfCount: Int { files.filter { $0.pathExtension.lowercased() == "pdf" }.count }
@@ -67,10 +69,10 @@ final class Store: ObservableObject {
         guard !files.isEmpty, !formats.isEmpty, !running else { return }
         running = true; progress = 0; result = nil; status = "Đang chuẩn bị…"
         let files = self.files, fmts = Fmt.allCases.filter { formats.contains($0) }
-        let maxPx = size.rawValue, q = quality
+        let maxPx = size.rawValue, q = quality, mode = self.mode, grid = self.grid
         DispatchQueue.global(qos: .userInitiated).async {
             let total = max(1, Engine.workUnits(files))
-            let (r, out) = Engine.run(files: files, formats: fmts, maxPx: maxPx, quality: q) { done, s in
+            let (r, out) = Engine.run(files: files, formats: fmts, maxPx: maxPx, quality: q, mode: mode, grid: grid) { done, s in
                 DispatchQueue.main.async { self.progress = Double(done) / Double(total); self.status = s }
             }
             DispatchQueue.main.async {
@@ -108,7 +110,7 @@ struct LumoraApp: App {
     var body: some Scene {
         Window("Lumora", id: "main") {
             ContentView().environmentObject(Store.shared)
-                .frame(width: 600, height: 830)
+                .frame(width: 600, height: 890)
                 .preferredColorScheme(.dark)
         }
         .windowStyle(.hiddenTitleBar)
@@ -137,11 +139,12 @@ struct ContentView: View {
             LinearGradient(colors: [.bg1, .bg2], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
             RadialGradient(colors: [Color.gold2.opacity(0.16), .clear], center: .init(x: 0.5, y: -0.05),
                            startRadius: 10, endRadius: 420).ignoresSafeArea()
-            VStack(spacing: 18) {
+            VStack(spacing: 16) {
                 header
                 dropZone
+                section("CHẾ ĐỘ", trailing: s.mode == .convert ? nil : "Lưu vào thư mục “Đã tách”") { modeRow }
                 section("ĐỊNH DẠNG XUẤT", trailing: "Chọn được nhiều") { formatGrid }
-                section("KÍCH CỠ", trailing: nil) { sizeRow }
+                section("KÍCH CỠ", trailing: s.mode == .convert ? nil : "Áp dụng cho từng ảnh tách ra") { sizeRow }
                 if s.formats.contains(where: { $0.lossy || $0 == .keep }) {
                     section("CHẤT LƯỢNG", trailing: "\(Int(s.quality * 100))%") { qualityRow }
                 }
@@ -246,7 +249,7 @@ struct ContentView: View {
                 }.padding(16)
             }
         }
-        .frame(height: 196)
+        .frame(height: 168)
         .onDrop(of: [.fileURL], isTargeted: $hover) { providers in
             for p in providers {
                 _ = p.loadObject(ofClass: URL.self) { url, _ in
@@ -273,6 +276,45 @@ struct ContentView: View {
                     .background(RoundedRectangle(cornerRadius: 10).fill(on ? AnyShapeStyle(goldGrad) : AnyShapeStyle(Color.card)))
                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? .clear : Color.line))
                 }.buttonStyle(.plain)
+            }
+        }
+    }
+
+    var modeRow: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                ForEach(Mode.allCases) { m in
+                    let on = s.mode == m
+                    Button { s.mode = m } label: {
+                        VStack(spacing: 2) {
+                            Text(m.label).font(.system(size: 12.5, weight: .semibold))
+                            Text(m.hint).font(.system(size: 9.5)).opacity(0.65).lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity).padding(.vertical, 8)
+                        .foregroundColor(on ? .gold1 : .white.opacity(0.8))
+                        .background(RoundedRectangle(cornerRadius: 10).fill(on ? Color.gold2.opacity(0.14) : Color.card))
+                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? AnyShapeStyle(goldGrad) : AnyShapeStyle(Color.line)))
+                    }.buttonStyle(.plain)
+                }
+            }
+            if s.mode == .grid {
+                HStack(spacing: 6) {
+                    Text("Chia:").font(.system(size: 11)).foregroundColor(.txt2)
+                    ForEach(gridPresets) { g in
+                        let on = s.grid == g
+                        Button { s.grid = g } label: {
+                            HStack(spacing: 5) {
+                                GridIcon(rows: g.rows, cols: g.cols).frame(width: 12, height: 12)
+                                Text(g.label).font(.system(size: 11.5, weight: .medium))
+                            }
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .foregroundColor(on ? Color(hex: 0x1A140C) : .white.opacity(0.8))
+                            .background(Capsule().fill(on ? AnyShapeStyle(goldGrad) : AnyShapeStyle(Color.card)))
+                            .overlay(Capsule().strokeBorder(on ? .clear : Color.line))
+                        }.buttonStyle(.plain)
+                    }
+                    Spacer()
+                }
             }
         }
     }
@@ -314,9 +356,9 @@ struct ContentView: View {
                 HStack(spacing: 12) {
                     Image(systemName: "checkmark.seal.fill").font(.system(size: 22)).foregroundStyle(goldGrad)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Đã tạo \(r.images) ảnh" + (r.pages > 0 ? " · bung \(r.pages) trang PDF" : ""))
+                        Text("Đã tạo \(r.images) ảnh" + (r.pieces > 0 ? " · tách \(r.pieces) mảnh" : (r.pages > 0 ? " · bung \(r.pages) trang PDF" : "")))
                             .font(.system(size: 13.5, weight: .semibold))
-                        Text("\(bytes(r.before)) → \(bytes(r.after))" + saving(r) + (r.failed > 0 ? " · \(r.failed) lỗi" : ""))
+                        Text("\(bytes(r.before)) → \(bytes(r.after))" + saving(r) + (r.failed > 0 ? " · \(r.failed) lỗi" : "") + (r.notFound > 0 ? " · \(r.notFound) trang không tìm thấy ảnh" : ""))
                             .font(.system(size: 11.5)).foregroundColor(.txt2)
                     }
                     Spacer()
@@ -415,5 +457,19 @@ struct Ghost: ButtonStyle {
             .foregroundColor(.gold1)
             .background(Capsule().fill(Color.white.opacity(configuration.isPressed ? 0.12 : 0.06)))
             .overlay(Capsule().strokeBorder(Color.line))
+    }
+}
+
+struct GridIcon: View {
+    let rows: Int, cols: Int
+    var body: some View {
+        GeometryReader { g in
+            Path { p in
+                let w = g.size.width, h = g.size.height
+                p.addRoundedRect(in: CGRect(x: 0, y: 0, width: w, height: h), cornerSize: CGSize(width: 2, height: 2))
+                for c in 1..<max(cols, 1) { let x = w * CGFloat(c) / CGFloat(cols); p.move(to: CGPoint(x: x, y: 0)); p.addLine(to: CGPoint(x: x, y: h)) }
+                for r in 1..<max(rows, 1) { let y = h * CGFloat(r) / CGFloat(rows); p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: w, y: y)) }
+            }.stroke(lineWidth: 1.2)
+        }
     }
 }

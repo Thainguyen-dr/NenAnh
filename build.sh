@@ -11,7 +11,7 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns $B/icon.iconset -o $APP/Contents/Resources/AppIcon.icns
 for arch in arm64 x86_64; do
-  swiftc -O -swift-version 5 -target $arch-apple-macos13.0 -parse-as-library App.swift Engine.swift Info.swift Updater.swift -o $B/Lumora-$arch
+  swiftc -O -swift-version 5 -target $arch-apple-macos13.0 -parse-as-library App.swift Engine.swift Info.swift Updater.swift Split.swift -o $B/Lumora-$arch
 done
 lipo -create $B/Lumora-arm64 $B/Lumora-x86_64 -output $APP/Contents/MacOS/Lumora
 cat > $APP/Contents/Info.plist <<PL
@@ -24,8 +24,8 @@ cat > $APP/Contents/Info.plist <<PL
 <key>CFBundleExecutable</key><string>Lumora</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>2.1</string>
-<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleShortVersionString</key><string>2.2</string>
+<key>CFBundleVersion</key><string>4</string>
 <key>NSHumanReadableCopyright</key><string>© 2026 Đỗ Quốc Thái Nguyên. Bảo lưu mọi quyền.</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.photography</string>

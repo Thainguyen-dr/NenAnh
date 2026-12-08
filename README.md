@@ -9,6 +9,9 @@
 - Xuất nhiều định dạng cùng lúc: JPEG, PNG, HEIC, AVIF, TIFF, GIF, BMP, PSD hoặc giữ nguyên đuôi.
 - Kích cỡ: Nhỏ (640px), Vừa (1280px), Lớn (1920px), Gốc. Chỉnh chất lượng nén bằng thanh trượt.
 - File PDF được bung thành từng ảnh, mỗi trang một tấm.
+- **Tách ảnh:** lấy riêng từng tấm hình trong PDF hoặc trong trang ảnh.
+- **Tách sản phẩm:** cắt từng khối ảnh + chữ + giá trên trang catalogue.
+- **Cắt lưới:** chia ảnh thành 2 cột, 2 hàng, 3 cột, 2×2, 3×3.
 - Kết quả nằm trong thư mục "Đã nén" cạnh tệp gốc, tệp gốc giữ nguyên.
 
 - **Tự động cập nhật:** có bản mới thì app tự tải, cài và mở lại.
