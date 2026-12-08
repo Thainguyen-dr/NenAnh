@@ -1,0 +1,359 @@
+import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
+import ImageIO
+
+// MARK: - Màu
+extension Color {
+    init(hex: UInt32, a: Double = 1) {
+        self.init(.sRGB, red: Double((hex >> 16) & 255) / 255, green: Double((hex >> 8) & 255) / 255,
+                  blue: Double(hex & 255) / 255, opacity: a)
+    }
+    static let bg1 = Color(hex: 0x16151C), bg2 = Color(hex: 0x0B0B0F)
+    static let card = Color.white.opacity(0.045), line = Color.white.opacity(0.09)
+    static let gold1 = Color(hex: 0xF6DDA8), gold2 = Color(hex: 0xC9965A)
+    static let txt2 = Color.white.opacity(0.55)
+}
+let goldGrad = LinearGradient(colors: [.gold1, .gold2], startPoint: .topLeading, endPoint: .bottomTrailing)
+
+// MARK: - Dữ liệu
+final class Store: ObservableObject {
+    static let shared = Store()
+    @Published var files: [URL] = []
+    @Published var thumbs: [URL: NSImage] = [:]
+    @Published var formats: Set<Fmt> = [.jpeg]
+    @Published var size: SizeOpt = .small
+    @Published var quality: Double = 0.7
+    @Published var running = false
+    @Published var progress = 0.0
+    @Published var status = ""
+    @Published var result: Result?
+    @Published var outDir: URL?
+
+    var totalBytes: Int64 { files.reduce(0) { $0 + Engine.fileSize($1) } }
+    var pdfCount: Int { files.filter { $0.pathExtension.lowercased() == "pdf" }.count }
+
+    func add(_ urls: [URL]) {
+        var list: [URL] = []
+        for u in urls {
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: u.path, isDirectory: &isDir), isDir.boolValue {
+                let items = (try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+                list += items.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+            } else { list.append(u) }
+        }
+        let ok = list.filter { let e = $0.pathExtension.lowercased(); return e == "pdf" || imageExts.contains(e) }
+        for u in ok where !files.contains(u) { files.append(u); loadThumb(u) }
+        result = nil
+    }
+
+    func remove(_ u: URL) { files.removeAll { $0 == u }; thumbs[u] = nil }
+    func clear() { files = []; thumbs = [:]; result = nil }
+
+    func loadThumb(_ u: URL) {
+        DispatchQueue.global(qos: .utility).async {
+            var img: NSImage?
+            if u.pathExtension.lowercased() == "pdf" {
+                if let p = PDFDocumentCache.firstPage(u) { img = p }
+            } else if let cg = Engine.loadImage(u, maxPx: 220) {
+                img = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+            }
+            DispatchQueue.main.async { self.thumbs[u] = img ?? NSWorkspace.shared.icon(forFile: u.path) }
+        }
+    }
+
+    func start() {
+        guard !files.isEmpty, !formats.isEmpty, !running else { return }
+        running = true; progress = 0; result = nil; status = "Đang chuẩn bị…"
+        let files = self.files, fmts = Fmt.allCases.filter { formats.contains($0) }
+        let maxPx = size.rawValue, q = quality
+        DispatchQueue.global(qos: .userInitiated).async {
+            let total = max(1, Engine.workUnits(files))
+            let (r, out) = Engine.run(files: files, formats: fmts, maxPx: maxPx, quality: q) { done, s in
+                DispatchQueue.main.async { self.progress = Double(done) / Double(total); self.status = s }
+            }
+            DispatchQueue.main.async {
+                self.running = false; self.result = r; self.outDir = out; self.progress = 1
+                NSSound(named: "Glass")?.play()
+            }
+        }
+    }
+}
+
+import PDFKit
+enum PDFDocumentCache {
+    static func firstPage(_ u: URL) -> NSImage? {
+        guard let d = PDFDocument(url: u), let p = d.page(at: 0) else { return nil }
+        return p.thumbnail(of: NSSize(width: 220, height: 220), for: .mediaBox)
+    }
+}
+
+func bytes(_ b: Int64) -> String {
+    let f = ByteCountFormatter(); f.countStyle = .file; f.allowedUnits = [.useKB, .useMB, .useGB]
+    return f.string(fromByteCount: b)
+}
+
+// MARK: - App
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func application(_ application: NSApplication, open urls: [URL]) { Store.shared.add(urls) }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+
+@main
+struct LumoraApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
+    var body: some Scene {
+        Window("Lumora", id: "main") {
+            ContentView().environmentObject(Store.shared)
+                .frame(width: 600, height: 830)
+                .preferredColorScheme(.dark)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
+    }
+}
+
+// MARK: - Giao diện
+struct ContentView: View {
+    @EnvironmentObject var s: Store
+    @State private var hover = false
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [.bg1, .bg2], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+            RadialGradient(colors: [Color.gold2.opacity(0.16), .clear], center: .init(x: 0.5, y: -0.05),
+                           startRadius: 10, endRadius: 420).ignoresSafeArea()
+            VStack(spacing: 18) {
+                header
+                dropZone
+                section("ĐỊNH DẠNG XUẤT", trailing: "Chọn được nhiều") { formatGrid }
+                section("KÍCH CỠ", trailing: nil) { sizeRow }
+                if s.formats.contains(where: { $0.lossy || $0 == .keep }) {
+                    section("CHẤT LƯỢNG", trailing: "\(Int(s.quality * 100))%") { qualityRow }
+                }
+                Spacer(minLength: 0)
+                footer
+            }
+            .padding(.horizontal, 28).padding(.top, 34).padding(.bottom, 24)
+        }
+        .animation(.easeInOut(duration: 0.2), value: s.files.count)
+        .animation(.easeInOut(duration: 0.2), value: s.result != nil)
+    }
+
+    var header: some View {
+        HStack(spacing: 14) {
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 46, height: 46)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Lumora").font(.system(size: 26, weight: .semibold, design: .serif)).foregroundStyle(goldGrad)
+                Text("Nén & chuyển đổi ảnh hàng loạt").font(.system(size: 12.5)).foregroundColor(.txt2)
+            }
+            Spacer()
+            if !s.files.isEmpty {
+                Button { s.clear() } label: {
+                    Label("Xoá hết", systemImage: "xmark").font(.system(size: 12, weight: .medium))
+                }.buttonStyle(Ghost())
+            }
+        }
+    }
+
+    var dropZone: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 20)
+                .fill(hover ? Color.gold2.opacity(0.10) : Color.card)
+            RoundedRectangle(cornerRadius: 20)
+                .strokeBorder(hover ? AnyShapeStyle(goldGrad) : AnyShapeStyle(Color.line),
+                              style: StrokeStyle(lineWidth: 1.3, dash: s.files.isEmpty ? [6, 6] : []))
+            if s.files.isEmpty {
+                VStack(spacing: 12) {
+                    ZStack {
+                        Circle().fill(Color.gold2.opacity(0.12)).frame(width: 64, height: 64)
+                        Image(systemName: "photo.stack").font(.system(size: 26, weight: .light)).foregroundStyle(goldGrad)
+                    }
+                    Text("Kéo ảnh, PDF hoặc cả thư mục vào đây").font(.system(size: 15, weight: .medium))
+                    Text("JPG · PNG · HEIC · WEBP · TIFF · PDF…").font(.system(size: 11.5)).foregroundColor(.txt2)
+                    Button("Chọn tệp…") { pick() }.buttonStyle(Ghost()).padding(.top, 4)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("\(s.files.count) tệp").font(.system(size: 15, weight: .semibold))
+                        Text("· \(bytes(s.totalBytes))" + (s.pdfCount > 0 ? " · \(s.pdfCount) PDF sẽ được bung từng trang" : ""))
+                            .font(.system(size: 12)).foregroundColor(.txt2)
+                        Spacer()
+                        Button { pick() } label: { Label("Thêm", systemImage: "plus") }.buttonStyle(Ghost())
+                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(spacing: 10) {
+                            ForEach(s.files, id: \.self) { u in Thumb(url: u) }
+                        }.padding(.vertical, 2)
+                    }
+                }.padding(16)
+            }
+        }
+        .frame(height: 196)
+        .onDrop(of: [.fileURL], isTargeted: $hover) { providers in
+            for p in providers {
+                _ = p.loadObject(ofClass: URL.self) { url, _ in
+                    if let url { DispatchQueue.main.async { s.add([url]) } }
+                }
+            }
+            return true
+        }
+    }
+
+    var formatGrid: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
+            ForEach(Fmt.allCases) { f in
+                let on = s.formats.contains(f)
+                Button {
+                    if on { if s.formats.count > 1 { s.formats.remove(f) } } else { s.formats.insert(f) }
+                } label: {
+                    VStack(spacing: 2) {
+                        Text(f.label).font(.system(size: 12.5, weight: .semibold))
+                        Text(f.hint).font(.system(size: 9.5)).opacity(0.65)
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 8)
+                    .foregroundColor(on ? Color(hex: 0x1A140C) : .white.opacity(0.85))
+                    .background(RoundedRectangle(cornerRadius: 10).fill(on ? AnyShapeStyle(goldGrad) : AnyShapeStyle(Color.card)))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? .clear : Color.line))
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+
+    var sizeRow: some View {
+        HStack(spacing: 8) {
+            ForEach(SizeOpt.allCases) { o in
+                let on = s.size == o
+                Button { s.size = o } label: {
+                    VStack(spacing: 2) {
+                        Text(o.label).font(.system(size: 13, weight: .semibold))
+                        Text(o.detail).font(.system(size: 10)).opacity(0.65)
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 9)
+                    .foregroundColor(on ? .gold1 : .white.opacity(0.8))
+                    .background(RoundedRectangle(cornerRadius: 10).fill(on ? Color.gold2.opacity(0.14) : Color.card))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? AnyShapeStyle(goldGrad) : AnyShapeStyle(Color.line)))
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+
+    var qualityRow: some View {
+        HStack(spacing: 12) {
+            Text("Nhẹ").font(.system(size: 11)).foregroundColor(.txt2)
+            Slider(value: $s.quality, in: 0.3...1.0, step: 0.05).tint(.gold2)
+            Text("Đẹp").font(.system(size: 11)).foregroundColor(.txt2)
+        }
+    }
+
+    @ViewBuilder var footer: some View {
+        VStack(spacing: 12) {
+            if s.running {
+                VStack(alignment: .leading, spacing: 6) {
+                    ProgressView(value: s.progress).tint(.gold2)
+                    Text(s.status).font(.system(size: 11)).foregroundColor(.txt2).lineLimit(1)
+                }
+            } else if let r = s.result {
+                HStack(spacing: 12) {
+                    Image(systemName: "checkmark.seal.fill").font(.system(size: 22)).foregroundStyle(goldGrad)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Đã tạo \(r.images) ảnh" + (r.pages > 0 ? " · bung \(r.pages) trang PDF" : ""))
+                            .font(.system(size: 13.5, weight: .semibold))
+                        Text("\(bytes(r.before)) → \(bytes(r.after))" + saving(r) + (r.failed > 0 ? " · \(r.failed) lỗi" : ""))
+                            .font(.system(size: 11.5)).foregroundColor(.txt2)
+                    }
+                    Spacer()
+                    if let d = s.outDir {
+                        Button { NSWorkspace.shared.open(d) } label: { Label("Mở thư mục", systemImage: "folder") }.buttonStyle(Ghost())
+                    }
+                }
+                .padding(14)
+                .background(RoundedRectangle(cornerRadius: 14).fill(Color.card))
+                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.line))
+            }
+            Button { s.start() } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "sparkles")
+                    Text(s.files.isEmpty ? "Thêm tệp để bắt đầu" : "Bắt đầu xử lý \(s.files.count) tệp")
+                }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(Color(hex: 0x1A140C))
+                .frame(maxWidth: .infinity).frame(height: 50)
+                .background(RoundedRectangle(cornerRadius: 14).fill(goldGrad))
+                .shadow(color: .gold2.opacity(0.35), radius: 14, y: 6)
+                .opacity(s.files.isEmpty || s.running ? 0.45 : 1)
+            }
+            .buttonStyle(.plain).disabled(s.files.isEmpty || s.running)
+            .keyboardShortcut(.defaultAction)
+            Text("Ảnh mới lưu trong thư mục “Đã nén” cạnh tệp gốc · tệp gốc giữ nguyên")
+                .font(.system(size: 10.5)).foregroundColor(.white.opacity(0.35))
+        }
+    }
+
+    func saving(_ r: Result) -> String {
+        guard r.before > 0, r.after < r.before else { return "" }
+        return " (giảm \(Int((1 - Double(r.after) / Double(r.before)) * 100))%)"
+    }
+
+    func section<C: View>(_ title: String, trailing: String?, @ViewBuilder _ c: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Text(title).font(.system(size: 10.5, weight: .semibold)).tracking(1.4).foregroundColor(.txt2)
+                Spacer()
+                if let t = trailing { Text(t).font(.system(size: 10.5)).foregroundColor(.white.opacity(0.35)) }
+            }
+            c()
+        }
+    }
+
+    func pick() {
+        let p = NSOpenPanel()
+        p.allowsMultipleSelection = true; p.canChooseDirectories = true
+        p.allowedContentTypes = [.image, .pdf, .folder]
+        p.prompt = "Thêm"
+        if p.runModal() == .OK { s.add(p.urls) }
+    }
+}
+
+struct Thumb: View {
+    @EnvironmentObject var s: Store
+    let url: URL
+    @State private var hov = false
+    var body: some View {
+        VStack(spacing: 5) {
+            ZStack(alignment: .topTrailing) {
+                Group {
+                    if let i = s.thumbs[url] { Image(nsImage: i).resizable().aspectRatio(contentMode: .fill) }
+                    else { Color.white.opacity(0.05) }
+                }
+                .frame(width: 84, height: 104).clipShape(RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.line))
+                if url.pathExtension.lowercased() == "pdf" {
+                    Text("PDF").font(.system(size: 8.5, weight: .bold)).padding(.horizontal, 5).padding(.vertical, 2)
+                        .background(Capsule().fill(goldGrad)).foregroundColor(.black).padding(5)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                }
+                if hov {
+                    Button { s.remove(url) } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 16)).foregroundColor(.white)
+                            .shadow(radius: 3)
+                    }.buttonStyle(.plain).padding(4)
+                }
+            }.frame(width: 84, height: 104)
+            Text(url.lastPathComponent).font(.system(size: 10)).foregroundColor(.txt2).lineLimit(1).frame(width: 84)
+        }
+        .onHover { hov = $0 }
+    }
+}
+
+struct Ghost: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 12, weight: .medium))
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .foregroundColor(.gold1)
+            .background(Capsule().fill(Color.white.opacity(configuration.isPressed ? 0.12 : 0.06)))
+            .overlay(Capsule().strokeBorder(Color.line))
+    }
+}

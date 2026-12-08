@@ -1,13 +1,18 @@
-# Nén Ảnh (macOS)
+<p align="center"><img src="assets/icon.png" width="160"></p>
 
-App nén ảnh hàng loạt, đổi đuôi, và bung file PDF thành từng ảnh — giống "Chuyển đổi hình ảnh" của Finder nhưng làm được nhiều tấm một lúc.
+<h1 align="center">Lumora</h1>
+<p align="center">Nén & chuyển đổi ảnh hàng loạt cho macOS</p>
 
-**Tải về:** [NenAnh-mac.zip](https://github.com/Thainguyen-dr/NenAnh/releases/latest/download/NenAnh-mac.zip)
+<p align="center"><a href="https://github.com/Thainguyen-dr/NenAnh/releases/latest/download/Lumora-mac.zip"><b>⬇︎ Tải Lumora cho Mac</b></a></p>
 
-- Định dạng ra (chọn được nhiều cùng lúc): JPEG, PNG, HEIC, AVIF, TIFF, GIF, BMP, PSD, hoặc giữ nguyên đuôi.
-- Kích cỡ: Nhỏ (640px), Trung bình (1280px), Lớn (1920px), Kích cỡ thực.
-- File PDF: mỗi trang thành một ảnh, nằm trong thư mục con theo tên file.
+- Kéo thả ảnh, PDF hoặc cả thư mục vào cửa sổ app.
+- Xuất nhiều định dạng cùng lúc: JPEG, PNG, HEIC, AVIF, TIFF, GIF, BMP, PSD hoặc giữ nguyên đuôi.
+- Kích cỡ: Nhỏ (640px), Vừa (1280px), Lớn (1920px), Gốc. Chỉnh chất lượng nén bằng thanh trượt.
+- File PDF được bung thành từng ảnh, mỗi trang một tấm.
+- Kết quả nằm trong thư mục "Đã nén" cạnh tệp gốc, tệp gốc giữ nguyên.
 
-Cách dùng: giải nén, kéo ảnh / PDF / thư mục thả lên app → chọn định dạng → chọn kích cỡ. Kết quả nằm trong thư mục "Đã nén" cạnh file gốc, file gốc giữ nguyên.
+Chạy trên macOS 13 trở lên, cả máy chip Apple và Intel.
 
-Lần đầu mở: bấm chuột phải vào app → Mở.
+**Lần đầu mở:** bấm chuột phải vào app → Mở.
+
+Tự build: `./build.sh` (cần Xcode).
