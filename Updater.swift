@@ -129,7 +129,10 @@ final class Updater: ObservableObject {
                 t.executableURL = URL(fileURLWithPath: "/bin/sh")
                 t.arguments = ["-c", script]
                 try? t.run()
+                // Đóng bảng đang mở rồi thoát; bảng mở có thể chặn terminate → ép thoát sau 2 giây
+                Store.shared.sheet = nil
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { NSApp.terminate(nil) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { exit(0) }
             }
         }.resume()
     }
