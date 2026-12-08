@@ -1,24 +1,19 @@
 // osascript -l JavaScript pdf2png.js <file.pdf> <thư mục ra> <tên gốc>
 ObjC.import('AppKit');
+ObjC.import('Quartz');
 function run(argv) {
-  var data = $.NSData.dataWithContentsOfFile(argv[0]);
-  var rep = $.NSPDFImageRep.imageRepWithData(data);
-  if (!rep || rep.isNil()) return "0";
-  var n = rep.pageCount, scale = 200 / 72; // 200 dpi
+  var doc = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(argv[0]));
+  if (!doc || doc.isNil()) return "0";
+  var n = doc.pageCount, scale = 200 / 72; // 200 dpi
+  var pad = Math.max(2, String(n).length);
   for (var i = 0; i < n; i++) {
-    rep.currentPage = i;
-    var b = rep.bounds;
+    var page = doc.pageAtIndex(i);
+    var b = page.boundsForBox($.kPDFDisplayBoxMediaBox);
     var w = Math.round(b.size.width * scale), h = Math.round(b.size.height * scale);
-    var bmp = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(
-      null, w, h, 8, 4, true, false, $.NSDeviceRGBColorSpace, 0, 0);
-    $.NSGraphicsContext.saveGraphicsState;
-    $.NSGraphicsContext.currentContext = $.NSGraphicsContext.graphicsContextWithBitmapImageRep(bmp);
-    $.NSColor.whiteColor.set;
-    $.NSRectFill($.NSMakeRect(0, 0, w, h));
-    rep.drawInRect($.NSMakeRect(0, 0, w, h));
-    $.NSGraphicsContext.restoreGraphicsState;
-    var png = bmp.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $());
-    var num = ("000" + (i + 1)).slice(-String(n).length < 2 ? -2 : -String(n).length);
+    var img = page.thumbnailOfSizeForBox($.NSMakeSize(w, h), $.kPDFDisplayBoxMediaBox);
+    var rep = $.NSBitmapImageRep.imageRepWithData(img.TIFFRepresentation);
+    var png = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $());
+    var num = ("0000" + (i + 1)).slice(-pad);
     png.writeToFileAtomically(argv[1] + "/" + argv[2] + "-" + num + ".png", true);
   }
   return String(n);
